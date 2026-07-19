@@ -17,7 +17,7 @@ db.prepare(`
 `).run();
 
 client.once('ready', async () => {
-    console.log(`🤖 Solver TD Bot is online as ${client.user.tag}`);
+    console.log(`🤖 The Absolute Solver  is online as ${client.user.tag}`);
 
     const commandData = {
         name: 'warn',
@@ -118,7 +118,7 @@ client.on('interactionCreate', async interaction => {
         }
 
         await interaction.reply({
-            content: `⚠️ **[Solver TD Warn System]** ${targetUser} has been issued a **Tier ${selectedTier}** warning.\n📝 **Reason:** *${reason}*\n⚡ ${executionText}\n*(Total active infractions this month: ${activeWarns.count})*`
+            content: `⚠️ **[SThe Absolute Solver Warn System]** ${targetUser} has been issued a **Tier ${selectedTier}** warning.\n📝 **Reason:** *${reason}*\n⚡ ${executionText}\n*(Total active infractions this month: ${activeWarns.count})*`
         });
 
     } catch (error) {
