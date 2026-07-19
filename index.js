@@ -13,7 +13,17 @@
 
 
 
+const express = require('express');
+const app = express();
+const port = process.env.PORT || 3000;
 
+app.get('/', (req, res) => {
+  res.send('Absolute Solver is running 24/7!');
+});
+
+app.listen(port, () => {
+  console.log(`Web server listening on port ${port}`);
+});
 
 const { Client, GatewayIntentBits, ApplicationCommandOptionType } = require('discord.js');
 const Database = require('better-sqlite3');
