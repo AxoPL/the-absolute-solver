@@ -1,3 +1,20 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const { Client, GatewayIntentBits, ApplicationCommandOptionType } = require('discord.js');
 const Database = require('better-sqlite3');
 const { CronJob } = require('cron');
