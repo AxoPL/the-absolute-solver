@@ -1,18 +1,6 @@
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 const express = require('express');
 const app = express();
 const port = process.env.PORT || 3000;
@@ -44,9 +32,9 @@ db.prepare(`
 `).run();
 
 client.once('ready', async () => {
-    console.log(`🤖 The Absolute Solver  is online as ${client.user.tag}`);
+    console.log(`🤖 The Absolute Solver is online as ${client.user.tag}`);
 
-    const commandData = {
+    const warnCommand = {
         name: 'warn',
         description: 'Issues a specific warning tier to a user manually.',
         options: [
@@ -69,7 +57,7 @@ client.once('ready', async () => {
                     { name: 'Tier 5: Ban (Appealable or Unappealable)', value: 5 }
                 ]
             },
-            {
+            {  
                 name: 'reason',
                 type: ApplicationCommandOptionType.String,
                 description: 'Reason for this tier action',
@@ -78,8 +66,21 @@ client.once('ready', async () => {
         ],
     };
 
-    await client.application.commands.set([commandData]);
-    console.log('✅ Global slash command updated.');
+    const unwarnCommand = {
+        name: 'unwarn',
+        description: "Completely wipes a user's warnings to 0.",
+        options: [
+            {
+                name: 'user',
+                type: ApplicationCommandOptionType.User,
+                description: 'The user to clear warnings for',
+                required: true,
+            }
+        ]
+    };
+
+    await client.application.commands.set([warnCommand, unwarnCommand]);
+    console.log('✅ Global slash commands updated.');
 });
 
 // 🕒 AUTO-CLEARING TIMER (Runs every hour)
@@ -92,68 +93,98 @@ const expiryJob = new CronJob('0 * * * *', () => {
 });
 expiryJob.start();
 
-// 🛠️ COMMAND HANDLER
+// 🛠 COMMAND HANDLER
 client.on('interactionCreate', async interaction => {
-    if (!interaction.isChatInputCommand() || interaction.commandName !== 'warn') return;
+    if (!interaction.isChatInputCommand()) return;
 
-    if (!interaction.member.permissions.has('ModerateMembers')) {
-        return interaction.reply({ content: '❌ You do not have permission to moderate members.', ephemeral: true });
-    }
-
-    const targetUser = interaction.options.getUser('user');
-    const selectedTier = interaction.options.getInteger('tier');
-    const reason = interaction.options.getString('reason') || 'No reason specified';
-    
-    const targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
-    if (!targetMember) {
-        return interaction.reply({ content: '❌ User could not be found in this server.', ephemeral: true });
-    }
-
-    // Save infraction to database profile
-    db.prepare('INSERT INTO warnings (user_id, guild_id, tier, timestamp) VALUES (?, ?, ?, ?)')
-      .run(targetUser.id, interaction.guildId, selectedTier, Date.now());
-
-    const activeWarns = db.prepare('SELECT COUNT(*) as count FROM warnings WHERE user_id = ? AND guild_id = ?')
-                          .get(targetUser.id, interaction.guildId);
-
-    let executionText = '';
-
-    try {
-        switch (selectedTier) {
-            case 1:
-                executionText = `**Tier 1 Action:** Verbal Warning logged. (Further infractions will result in an official warning/timeout).`;
-                break;
-            case 2:
-                // 1 hour in milliseconds
-                await targetMember.timeout(1 * 60 * 60 * 1000, `Solver TD Tier 2: ${reason}`);
-                executionText = `**Tier 2 Action:** 1-Hour Timeout applied.`;
-                break;
-            case 3:
-                // 6 hours in milliseconds
-                await targetMember.timeout(6 * 60 * 60 * 1000, `Solver TD Tier 3: ${reason}`);
-                executionText = `**Tier 3 Action:** 6-Hour Timeout applied.`;
-                break;
-            case 4:
-                // 12 hours in milliseconds
-                await targetMember.timeout(12 * 60 * 60 * 1000, `Solver TD Tier 4: ${reason}`);
-                executionText = `**Tier 4 Action:** 12-Hour Timeout applied.`;
-                break;
-            case 5:
-                await targetMember.ban({ reason: `Solver TD Tier 5: ${reason}` });
-                executionText = `**Tier 5 Action:** Member has been Banned. (Staff can determine if this is appealable).`;
-                break;
+    // --- UNWARN COMMAND LOGIC ---
+    if (interaction.commandName === 'unwarn') {
+        if (!interaction.member.permissions.has('ModerateMembers')) {
+            return interaction.reply({ content: '❌ You do not have permission to clear warnings.', ephemeral: true });
         }
 
-        await interaction.reply({
-            content: `⚠️ **[SThe Absolute Solver Warn System]** ${targetUser} has been issued a **Tier ${selectedTier}** warning.\n📝 **Reason:** *${reason}*\n⚡ ${executionText}\n*(Total active infractions this month: ${activeWarns.count})*`
-        });
+        const targetUser = interaction.options.getUser('user');
+        
+        // Wipe warnings from DB
+        const result = db.prepare('DELETE FROM warnings WHERE user_id = ? AND guild_id = ?')
+                         .run(targetUser.id, interaction.guildId);
 
-    } catch (error) {
-        console.error(error);
-        await interaction.reply({ 
-            content: `⚠️ Warning tier logged, but I couldn't execute the timeout/ban action. Check my role placement in Server Settings!`, 
-            ephemeral: true 
+        return interaction.reply({ 
+            content: `🧹 **[The Absolute Solver]** Cleared all warnings for ${targetUser}. (Removed ${result.changes} active logs).`, 
+            ephemeral: false 
         });
+    }
+
+    // --- WARN COMMAND LOGIC ---
+    if (interaction.commandName === 'warn') {
+        if (!interaction.member.permissions.has('ModerateMembers')) {
+            return interaction.reply({ content: '❌ You do not have permission to moderate members.', ephemeral: true });
+        }
+
+        const targetUser = interaction.options.getUser('user');
+        const selectedTier = interaction.options.getInteger('tier');
+        const reason = interaction.options.getString('reason') || 'No reason specified';
+        
+        const targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+        if (!targetMember) {
+            return interaction.reply({ content: '❌ User could not be found in this server.', ephemeral: true });
+        }
+
+        // Save infraction to database profile
+        db.prepare('INSERT INTO warnings (user_id, guild_id, tier, timestamp) VALUES (?, ?, ?, ?)')
+          .run(targetUser.id, interaction.guildId, selectedTier, Date.now());
+
+        // 1. Fetch only active warnings from the last 30 days
+        const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000);
+        const userWarnings = db.prepare('SELECT tier FROM warnings WHERE user_id = ? AND guild_id = ? AND timestamp > ?')
+                               .all(targetUser.id, interaction.guildId);
+
+        // 2. Add up all the active tier scores
+        const totalTierScore = userWarnings.reduce((sum, warn) => sum + warn.tier, 0);
+
+        let executionText = '';
+
+        try {
+            // Check if they hit the stacking ban threshold (Score 5+) first!
+            if (totalTierScore >= 5 && selectedTier !== 5) {
+                await targetMember.ban({ reason: `Solver TD Stacking Limit Reached (Score: ${totalTierScore}): ${reason}` });
+                executionText = `**Automatic Stacking Ban:** Score reached ${totalTierScore}. Member has been banned.`;
+            } else {
+                // Otherwise, execute the individual tier punishment
+                switch (selectedTier) {
+                    case 1:
+                        executionText = `**Tier 1 Action:** Verbal Warning logged. (Further infractions will result in an official warning/timeout).`;
+                        break;
+                    case 2:
+                        await targetMember.timeout(1 * 60 * 60 * 1000, `Solver TD Tier 2: ${reason}`);
+                        executionText = `**Tier 2 Action:** 1-Hour Timeout applied.`;
+                        break;
+                    case 3:
+                        await targetMember.timeout(6 * 60 * 60 * 1000, `Solver TD Tier 3: ${reason}`);
+                        executionText = `**Tier 3 Action:** 6-Hour Timeout applied.`;
+                        break;
+                    case 4:
+                        await targetMember.timeout(12 * 60 * 60 * 1000, `Solver TD Tier 4: ${reason}`);
+                        executionText = `**Tier 4 Action:** 12-Hour Timeout applied.`;
+                        break;
+                    case 5:
+                        await targetMember.ban({ reason: `Solver TD Tier 5: ${reason}` });
+                        executionText = `**Tier 5 Action:** Member has been Banned.`;
+                        break;
+                }
+            }
+
+            await interaction.reply({
+                content: `⚠ **[The Absolute Solver Warn System]** ${targetUser} has been issued a **Tier ${selectedTier}** warning.\n📝 **Reason:** *${reason}*\n📈 **Active 30-Day Warning Score:** \`${totalTierScore}\`\n🔨 **Result:** ${executionText}`
+            });
+
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ 
+                content: `⚠ Warning tier logged, but I couldn't execute the timeout/ban action. Check my role placement in Server Settings!`, 
+                ephemeral: true 
+            });
+        }
     }
 });
 
